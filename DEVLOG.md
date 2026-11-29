@@ -4,6 +4,30 @@ Newest first. One entry per working session. Format: what was done · what was l
 
 ---
 
+## 2026-11-29 (Sun, night) — T22c live verdicts on Forge CLI 16
+
+**Done**
+- Read the `deploy-dev` log of the first merge after T22b (run `46087771954`, job `140801294712`, commit `c1527d4`, 2026-11-28 00:25 UTC; same route as T22a: `gh api repos/<owner>/<repo>/actions/runs/<id>/jobs` → `…/actions/jobs/<job_id>/logs`). `package-lock.json` in that commit pins `@forge/cli` 16.0.0, `actions/checkout@v5` / `setup-node@v5` resolved and ran, Node 22.23.5. Verbatim:
+  - `forge lint`: `No issues found.` — as its own step and again inside `forge deploy` (`Running forge lint...` → `No issues found.`).
+  - `forge deploy -e development --non-interactive`: `✔ Deployed` … `Deployed WikiVerify to the development environment.` … `ℹ The version of your app [2.18.0] that was just deployed to [development] is eligible for the Runs on Atlassian program.`
+  - `forge eligibility -e development --non-interactive`: `✔ Checking eligibility...` → `ℹ The version of your app [2.18.0] that's deployed to [development] is eligible for the Runs on Atlassian program.`
+  - **Verdict: unchanged — eligible.** Same three lines CLI 15.1 printed on 11-26, same wording; only the version moved (2.16.0 → 2.18.0, one minor per deploy). Nothing to fix in the workflow.
+- Diffed against the previous deploy log (run `45916550280`, commit `bad2d60`, CLI 15.1): the three `Warning: Your version of Forge CLI is out of date` lines and the runner's `##[warning] Node.js 20 is deprecated … forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4` annotation are gone. The `ci` run on the same commit carries no `##[warning]` either. The only noise left is `npm ci`'s React 16 peer-dependency warnings from `@atlaskit/*` (pre-existing, harmless) and `npm audit`'s 46 advisories (T22d).
+- README: the "last read" line now says 2.18.0 eligible on CLI 16. `TASKS.md`: T22c ticked.
+- No code change; main green at the start of the session: typecheck, 190 tests, `validate:manifest` (MANIFEST OK, RUNS ON ATLASSIAN OK). No open PRs.
+
+**Learned**
+- CLI 16 kept the `forge deploy` / `forge eligibility` output format byte-for-byte for the lines T22a documented, so the `grep eligib` reading recipe survives the major. If a future major changes it, the T22a entry has the old shape to diff against.
+- The deploy job's post-step `Failed to save: Unable to reserve cache … another job may be creating this cache` is the `ci` and `deploy-dev` jobs racing for the same npm cache key on every push to main; the loser just skips saving. Not an error, not worth a workflow change.
+
+**Next**
+- Agent: **T22d** (vitest bump, needs nothing) is the only unblocked task. The rest waits for T06 / T07 on the dev site; T24–T26 are "not before week 5".
+- Owner: T06 verification on the dev site; T12a scope decision; T20 listing prerequisites (data-residency answer in the 11-27 entry).
+
+**Hours:** ~0.5
+
+---
+
 ## 2026-11-28 (Sat, night) — T22b deploy toolchain bump (Forge CLI 16, actions v5)
 
 **Done**
