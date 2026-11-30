@@ -4,6 +4,32 @@ Newest first. One entry per working session. Format: what was done · what was l
 
 ---
 
+## 2026-12-01 (Tue, night) — T06 (part): dev-site logs from Actions; the nightly has been crashing in `migrate()` since 11-15
+
+**Done**
+- `.github/workflows/forge-logs.yml` — read-only: `npx forge logs -e development --grouped --since … --limit …` into the Actions log, with the existing `FORGE_EMAIL` / `FORGE_API_TOKEN` secrets. Runs daily at 03:17 UTC over the last 25 h (one nightly plus slack), on demand (`since`, `limit`, `function` inputs), and once on any PR that touches the file — the agent's token cannot `workflow_dispatch` (`Resource not accessible by integration`), so the PR path is how a session gets a run tonight. The repo is public, so `*.atlassian.net` hosts and `/ex/confluence|jira/<cloud-id>` are masked by `sed` before any line lands in the log.
+- **First read of the dev site** (PR #19's own run, `--since 7d`, 14 invocations, 2026-11-24 → 11-30): the `nightly` trigger **fires** — twice a day, 00:15 and 18:15 UTC — and every single invocation died in `migrate()`:
+  `MigrationExecutionError: Failed to execute migration with name v003_findings_source` → `ForgeSQLAPIError … code: 'SQL_EXECUTION_ERROR', responseDetails: { status: 400 }, context: { debug: [Object] }`, `migrationsYetToRun: [v003_findings_source, v003_facts, v004_facts_issue_keys, v004_findings_related, v005_scan_runs_tokens, v006_jira_names, v007_pages_project_keys]`. So v001 × 3, v002 and `v003_pages_facts_version` are applied on the site; everything from T16 (11-15) on never was, and no nightly has got past the migration since — no page was listed, no REST endpoint in `src/forge/*` was ever called, no `scan-batch` invocation exists. No resolver / byline invocation in 7 days either (nobody opened the dashboard).
+- Cause: `v003_findings_source` was `ALTER TABLE findings ADD COLUMN source_page_id …, ADD INDEX idx_findings_source (source_page_id)` — one statement adding a column *and* an index on that new column. Forge SQL is TiDB, whose multi-schema change refuses two operations on the same column/index in one `ALTER` (its error is "Unsupported operate same column/index"; the `debug` field we never printed almost certainly holds it). The migration runner checkpoints a name only after its statement succeeds, so none of the seven names has ever run anywhere, and they are free to change.
+- Fix: migrations moved to `src/db/migrations.ts` (Forge-free data) and every `ALTER TABLE` now carries exactly one `ADD …`: `v003_findings_source` keeps the column, `v003_findings_source_index` adds the index; `v004_findings_related` / `v004_findings_related_title`; `v005_scan_runs_{fast_in,fast_out,smart_in,smart_out,space_index}`. Same end schema (`schema.sql` unchanged apart from its header). `APPLIED_ON_A_SITE` lists the five frozen names.
+- `migrate()` now logs `describeMigrationError(err)` before rethrowing: one JSON line with the migration name, the list yet to run, the API code / status and the nested `context.debug` that `console.error(err)` printed as `[Object]`. Next failure, if any, names itself.
+- 7 new tests (`test/migrations.test.ts`): unique names, one schema change per `ALTER`, single-statement DDL only, the five applied names and statements frozen, every column / index the repo reads is still added and the index comes after its column, and the error formatter (real `@forge/sql` shape, garbage input, circular context). **197 total** green under `TZ=Asia/Almaty` and `TZ=UTC`; typecheck + `validate:manifest` green. `forge lint` runs in deploy-dev.
+- `TASKS.md`: T06 partial note; **T06a** (read the first scheduled `forge-logs` run after the merge, confirm the seven migrations apply, then the REST drift once a space is configured) and **T06b [owner]** (add the dev space on the dashboard — `config.spaces` is empty until then, so a fixed nightly still scans nothing); T17b gets the two-invocations-per-day observation. README: the workflow.
+
+**Learned**
+- The agent could have read this on 11-16. Every `forge logs` line was sitting behind the same secrets the deploy workflow has used since 11-12; a read-only workflow was all it took. Lesson for the backlog: "needs a logged-in CLI" is not a blocker when the command only reads — put it in a workflow.
+- Rule for `src/db/migrations.ts` from now on: one schema change per migration name, and a name that has reached a site is frozen. The test enforces the first and pins the second for the five names known to be applied.
+- Two trigger invocations per day (00:15 and 18:15 UTC) most likely means two installations — forge-bootstrap installs on Confluence *and* Jira of the dev site, and each installation gets its own schedule and its own Forge SQL database. The Jira one will log `nightly {"spaces":0,…}` forever (its KVS has no `config.spaces`); harmless, but it doubles the migration cost on every deploy and is worth a line in T17b.
+- Forge SQL `migrationRunner.run()` stops at the first failing statement and leaves the rest unapplied — a broken migration in the middle silently freezes every later feature's schema. Nothing in the dashboard would have shown it: `migrate()` runs first in every resolver too, so the dashboard has been failing with the same error since 11-15 for anyone who opened it.
+
+**Next**
+- Agent: **T06a** after this PR merges and the 03:17 UTC `forge-logs` run has the first post-fix nightly (00:15 UTC) — expect no `migrate failed` line and `nightly {"spaces":0,…}` until T06b is done.
+- Owner: **T06b** — open the dashboard on the dev site and add the space (this also verifies the dashboard renders). Then T07 (seed script) becomes possible, and with it T09 / T13 / T15a / T16b / T17a / T19e. T12a scope decision; T20 listing prerequisites.
+
+**Hours:** ~1.25
+
+---
+
 ## 2026-11-30 (Mon, night) — T22d vitest 2.1 → 5.1
 
 **Done**

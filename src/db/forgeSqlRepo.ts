@@ -4,52 +4,14 @@
  * Verify against the package README on first deploy — this file is the one most likely to need edits.
  */
 import sql, { migrationRunner, type UpdateQueryResponse } from "@forge/sql";
+import { MIGRATIONS, describeMigrationError } from "./migrations";
 import type { Finding, PageType } from "../checks/types";
 import type { StoredFact } from "../checks/contradiction";
 import type { JiraNameKind, JiraNameRow } from "../checks/jiraRenamed";
 import type { Fact } from "../llm/extractFacts";
 import { sameFinding, severityScore, type BatchResult, type CitedProjects, type FindingStatus, type JiraNameInput, type Repo, type ScannedPage, type ScanRun, type StoredFinding } from "./repo";
 
-const SCHEMA = [
-  [
-    "v001_pages",
-    `CREATE TABLE IF NOT EXISTS pages (page_id VARCHAR(32) NOT NULL PRIMARY KEY, space_id VARCHAR(32) NOT NULL, title VARCHAR(512) NOT NULL, version INT NOT NULL, owner_id VARCHAR(128) NULL, last_modified DATETIME NOT NULL, scanned_at DATETIME NOT NULL, INDEX idx_pages_space (space_id))`,
-  ],
-  [
-    "v001_findings",
-    `CREATE TABLE IF NOT EXISTS findings (id BIGINT AUTO_INCREMENT PRIMARY KEY, page_id VARCHAR(32) NOT NULL, check_code VARCHAR(32) NOT NULL, severity VARCHAR(8) NOT NULL, evidence TEXT NOT NULL, suggestion TEXT NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'open', created_at DATETIME NOT NULL, INDEX idx_findings_page (page_id), INDEX idx_findings_status (status))`,
-  ],
-  [
-    "v001_scan_runs",
-    `CREATE TABLE IF NOT EXISTS scan_runs (id VARCHAR(64) NOT NULL PRIMARY KEY, space_id VARCHAR(32) NOT NULL, started_at DATETIME NOT NULL, finished_at DATETIME NULL, pages_seen INT NOT NULL DEFAULT 0, pages_scanned INT NOT NULL DEFAULT 0)`,
-  ],
-  // T15: cached page type for check 5. A migration runs once per name, so v001 stays untouched.
-  ["v002_pages_page_type", `ALTER TABLE pages ADD COLUMN page_type VARCHAR(16) NULL`],
-  // T16: check 6. Facts per page version; findings remember which page's scan produced them so a
-  // contradiction placed on another page is refreshed when its source is rescanned.
-  ["v003_pages_facts_version", `ALTER TABLE pages ADD COLUMN facts_version INT NULL`],
-  ["v003_findings_source", `ALTER TABLE findings ADD COLUMN source_page_id VARCHAR(32) NULL, ADD INDEX idx_findings_source (source_page_id)`],
-  [
-    "v003_facts",
-    `CREATE TABLE IF NOT EXISTS facts (id BIGINT AUTO_INCREMENT PRIMARY KEY, page_id VARCHAR(32) NOT NULL, entity VARCHAR(255) NOT NULL, attribute VARCHAR(255) NOT NULL, value TEXT NOT NULL, quote TEXT NOT NULL, extracted_at DATETIME NOT NULL, INDEX idx_facts_page (page_id), INDEX idx_facts_key (entity, attribute))`,
-  ],
-  // T16a: issue keys cited next to a fact (Jira evidence for adjudication) and the other page of a
-  // two-page finding (dashboard label "CONTRADICTION vs <title>").
-  ["v004_facts_issue_keys", `ALTER TABLE facts ADD COLUMN issue_keys VARCHAR(255) NULL`],
-  ["v004_findings_related", `ALTER TABLE findings ADD COLUMN related_page_id VARCHAR(32) NULL, ADD COLUMN related_page_title VARCHAR(512) NULL`],
-  // T17: LLM tokens per run, one pair of counters per model tier (priced at read time, see src/llm/cost.ts).
-  [
-    "v005_scan_runs_tokens",
-    `ALTER TABLE scan_runs ADD COLUMN fast_in BIGINT NOT NULL DEFAULT 0, ADD COLUMN fast_out BIGINT NOT NULL DEFAULT 0, ADD COLUMN smart_in BIGINT NOT NULL DEFAULT 0, ADD COLUMN smart_out BIGINT NOT NULL DEFAULT 0, ADD INDEX idx_scan_runs_space (space_id, started_at)`,
-  ],
-  // T19a: the app's own changelog of Jira component / version names — every name ever seen per id.
-  [
-    "v006_jira_names",
-    `CREATE TABLE IF NOT EXISTS jira_names (project_key VARCHAR(32) NOT NULL, kind VARCHAR(16) NOT NULL, jira_id VARCHAR(32) NOT NULL, name VARCHAR(255) NOT NULL, first_seen DATETIME NOT NULL, last_seen DATETIME NOT NULL, PRIMARY KEY (project_key, kind, jira_id, name))`,
-  ],
-  // T19d: Jira projects a page cites, so the nightly can rescan it after a rename in one of them.
-  ["v007_pages_project_keys", `ALTER TABLE pages ADD COLUMN project_keys VARCHAR(255) NULL`],
-] as const;
+// Migrations live in ./migrations.ts (Forge-free, so their rules are unit-tested).
 
 /** `issue_keys` column ↔ `Fact.issueKeys` (comma-separated; keys never contain commas). */
 const packKeys = (keys?: string[]) => (keys?.length ? keys.join(",").slice(0, 255) : null);
@@ -68,8 +30,14 @@ const packProjects = (keys?: string[]): string | null => {
 const related = (id: string | null, title: string | null): Finding["related"] => (id ? { pageId: id, pageTitle: title ?? "" } : undefined);
 
 export async function migrate(): Promise<void> {
-  for (const [name, ddl] of SCHEMA) migrationRunner.enqueue(name, ddl);
-  await migrationRunner.run();
+  for (const [name, ddl] of MIGRATIONS) migrationRunner.enqueue(name, ddl);
+  try {
+    await migrationRunner.run();
+  } catch (err) {
+    // The nested cause is what names the failing statement's real error; `console.error(err)` hides it.
+    console.error(describeMigrationError(err));
+    throw err;
+  }
 }
 
 function withKeys<T extends Fact>(f: T, col: string | null): T {
