@@ -4,15 +4,21 @@
 # deployed or installed. The repo is public, so the site hostname and the cloud id are masked before
 # a line reaches the Actions log (`forge logs` prints neither by itself, but a failed request may).
 #
-# Run it from the Actions tab or `gh api -X POST repos/<owner>/<repo>/actions/workflows/forge-logs.yml/dispatches`;
-# read it back with `gh api repos/<owner>/<repo>/actions/jobs/<job_id>/logs` (same route as T22a).
+# Runs every morning (UTC) over the last 25 h, so each nightly leaves a readable trace; on demand
+# from the Actions tab; and once on any PR that changes this file (its own smoke test — the agent's
+# token cannot dispatch workflows). Read a run back with
+# `gh api repos/<owner>/<repo>/actions/runs/<id>/jobs` → `…/actions/jobs/<job_id>/logs` (as in T22a).
 name: forge-logs
 on:
+  schedule:
+    - cron: "17 3 * * *"
+  pull_request:
+    paths: [".github/workflows/forge-logs.yml"]
   workflow_dispatch:
     inputs:
       since:
         description: "How far back (forge logs --since): 2d, 12h, or a date 2026-11-30"
-        default: "3d"
+        default: "25h"
       limit:
         description: "Maximum number of log lines"
         default: "1000"
@@ -36,9 +42,11 @@ jobs:
       - run: npx forge settings set usage-analytics false
       - name: Forge logs (development)
         env:
-          SINCE: ${{ inputs.since }}
-          LIMIT: ${{ inputs.limit }}
-          FN: ${{ inputs.function }}
+          # A pull_request / schedule run has no inputs: 7 d on a PR (the smoke test should show something),
+          # 25 h on the schedule (one nightly plus slack).
+          SINCE: ${{ inputs.since || (github.event_name == 'pull_request' && '7d') || '25h' }}
+          LIMIT: ${{ inputs.limit || '1000' }}
+          FN: ${{ inputs.function || '' }}
         run: |
           set -o pipefail
           args=(-e development --non-interactive --grouped --since "$SINCE" --limit "$LIMIT")
