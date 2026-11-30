@@ -4,6 +4,26 @@ Newest first. One entry per working session. Format: what was done · what was l
 
 ---
 
+## 2026-11-30 (Mon, night) — T22d vitest 2.1 → 5.1
+
+**Done**
+- `vitest` `^2.1.0` → `^5.1.2` (5.1.2 is `latest`; engines `^22.12.0 || ^24.0.0`, satisfied by Node 22 on the runners). It pulls `vite` 8.4 (rolldown-based), so `esbuild` 0.21, `vite-node`, `tinypool` and `@vitest/mocker` 2.1 — every package the two **critical** advisories and the `vite`/`esbuild` highs hung on — leave the tree. `package-lock.json` is ~270 lines shorter net.
+- `vitest.config.ts` → `vitest.config.mts`, content unchanged (`include`, `environment: "node"` are still the right keys in 5.x). Vite 8 warns on every run that the `.ts` config is "ESM syntax in a file loaded as CommonJS" because the repo has no `"type": "module"`; `.mts` is the fix Vite itself names and costs nothing. Not setting `"type": "module"` — that would change how the Forge bundler reads the package, which is out of scope.
+- Gate green: typecheck, **190 tests** under `TZ=Asia/Almaty` and `TZ=UTC` (same files, same counts, 2.5 s), `validate:manifest` (MANIFEST OK, RUNS ON ATLASSIAN OK). `npm audit`: **46 → 40, criticals 2 → 0**, high 17 → 16. Everything left is under `@forge/cli` (webpack-dev-middleware, ws — CLI tooling) and the `@forge/*` → `@atlaskit/*` → prosemirror chain (runtime deps pinned by Atlassian); none of it is ours to bump.
+- No source, test, manifest or workflow change. `TASKS.md`: T22d ticked.
+
+**Learned**
+- A plain `npm install -D vitest@^5` fails with ERESOLVE: vite 8 lists `esbuild ^0.27 || ^0.28` as an *optional* peer, and npm still refuses while the old vite 5's `esbuild` 0.21 sits in `node_modules`. `npm uninstall vitest` first, then install — no `--legacy-peer-deps`, no `--force`, clean lock.
+- vitest 5 prints an "Isolate" hint (`isolate: false` would save ~1.3 s by reusing workers). Left at the default: our tests are pure, but worker isolation is what guarantees the in-memory repo fixtures never leak across files, and 2.5 s is not worth trading that for.
+
+**Next**
+- Agent: no unblocked task — everything left waits for **T06** (dev-site verification; gates T07 / T09 / T10a / T13 / T15a / T16b / T17a / T17b / T19c / T19e), T12a and T20 are owner decisions, T24–T26 are "not before week 5".
+- Owner: T06 verification on the dev site; T12a scope decision; T20 listing prerequisites (data-residency answer in the 11-27 entry).
+
+**Hours:** ~0.5
+
+---
+
 ## 2026-11-29 (Sun, night) — T22c live verdicts on Forge CLI 16
 
 **Done**
