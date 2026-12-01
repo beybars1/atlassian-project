@@ -1,4 +1,4 @@
--- WikiVerify — Forge SQL schema (MySQL dialect). Applied by migrationRunner in forgeSqlRepo.ts.
+-- WikiVerify — Forge SQL schema (MySQL dialect), the end state for reading. The ordered migrations are in migrations.ts (one schema change per statement, see T06).
 
 CREATE TABLE IF NOT EXISTS pages (
   page_id       VARCHAR(32)  NOT NULL PRIMARY KEY,

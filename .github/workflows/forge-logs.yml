@@ -1,0 +1,56 @@
+# T06: reads the development environment's invocation logs (scheduled trigger, queue consumer, UI
+# resolvers) so the agent can check that the nightly fires and that the REST calls in `src/forge/*`
+# work against the dev site, without anyone pasting credentials anywhere. Read-only: nothing is
+# deployed or installed. The repo is public, so the site hostname and the cloud id are masked before
+# a line reaches the Actions log (`forge logs` prints neither by itself, but a failed request may).
+#
+# Runs every morning (UTC) over the last 25 h, so each nightly leaves a readable trace; on demand
+# from the Actions tab; and once on any PR that changes this file (its own smoke test — the agent's
+# token cannot dispatch workflows). Read a run back with
+# `gh api repos/<owner>/<repo>/actions/runs/<id>/jobs` → `…/actions/jobs/<job_id>/logs` (as in T22a).
+name: forge-logs
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  pull_request:
+    paths: [".github/workflows/forge-logs.yml"]
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "How far back (forge logs --since): 2d, 12h, or a date 2026-11-30"
+        default: "25h"
+      limit:
+        description: "Maximum number of log lines"
+        default: "1000"
+      function:
+        description: "Function key to filter on (nightly, scan-batch, resolver, byline, byline-properties); empty = all"
+        default: ""
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    if: ${{ vars.FORGE_DEPLOY_ENABLED == 'true' }}
+    env:
+      FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+      FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx forge settings set usage-analytics false
+      - name: Forge logs (development)
+        env:
+          # A pull_request / schedule run has no inputs: 7 d on a PR (the smoke test should show something),
+          # 25 h on the schedule (one nightly plus slack).
+          SINCE: ${{ inputs.since || (github.event_name == 'pull_request' && '7d') || '25h' }}
+          LIMIT: ${{ inputs.limit || '1000' }}
+          FN: ${{ inputs.function || '' }}
+        run: |
+          set -o pipefail
+          args=(-e development --non-interactive --grouped --since "$SINCE" --limit "$LIMIT")
+          if [ -n "$FN" ]; then args+=(--functionKey "$FN"); fi
+          npx forge logs "${args[@]}" 2>&1 | sed -E \
+            -e 's#[A-Za-z0-9-]+\.atlassian\.net#<site>.atlassian.net#g' \
+            -e 's#(/ex/(confluence|jira)/)[0-9a-fA-F-]{36}#\1<cloud-id>#g'
