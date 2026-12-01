@@ -4,6 +4,29 @@ Newest first. One entry per working session. Format: what was done · what was l
 
 ---
 
+## 2026-12-02 (Wed, night) — T06a: the migrations landed; the nightly now reaches the config and finds no space
+
+**Done**
+- Read the first scheduled `forge-logs` run after T06 merged (run `46747494512`, job `143001188336`, `--since 25h`, fired 2026-12-01 21:19 UTC). Two invocations, both `nightly`:
+  - **00:15 UTC** — `MigrationExecutionError … v003_findings_source`, same seven names yet to run. This fired 10 minutes *before* `deploy-dev` put PR #19 on the site (00:25 UTC), so it is the old bundle; expected.
+  - **18:15 UTC** — `INFO nightly {"spaces":0,"batches":0,"pages":0,"rescans":0}`. No `migrate failed` line, no stack. `migrationRunner.run()` throws on the first failing statement and `nightly()` only reaches its log line after `migrate()` resolved, so **all seven split migrations (`v003_findings_source` … `v007_pages_project_keys`, 13 statements) applied** on this installation. First nightly since 11-15 to get past the schema.
+  - `spaces: 0` — `config.spaces` is empty, so no page was listed and no REST call was made; the drift check still waits for **T06b** (owner adds the space on the dashboard).
+- `migrate()` now logs `migrate applied ["v00x_…", …]` when `run()` returns a non-empty list (it returns the names applied in that invocation; empty on every routine call, so no noise). Next schema change proves itself in the log instead of by silence. No test: the function imports `@forge/sql`; the pure parts (`migrations.ts`) are unchanged and still under the 7 tests from T06.
+- `TASKS.md`: T06a ticked with the verdict; **T06c** (REST drift once a space exists + confirm the second installation) right below, needs T06b; the T06 line points at T06c. Gate green: typecheck, 197 tests, `validate:manifest`.
+
+**Learned**
+- Only one of the two installations is verified. The two daily invocations (00:15 and 18:15 UTC) are one per installation (each has its own schedule slot and its own Forge SQL); the 18:15 one is fixed, the 00:15 one first runs the new bundle on 12-02 00:15 UTC — the 03:17 UTC `forge-logs` run on 12-02 covers it (T06c reads it).
+- The "daily 03:17 UTC" schedule's first run came at 21:19 UTC — GitHub registers a new `schedule` workflow only after it reaches the default branch and the first firing drifted by 18 h. Later days should settle near 03:17; if the run keeps missing the 00:15 nightly, move the cron later rather than wonder.
+- Reading recipe that worked: `gh api repos/<owner>/<repo>/actions/runs?per_page=30` → pick `forge-logs` + `event=schedule` → `…/runs/<id>/jobs` → `…/actions/jobs/<job_id>/logs`; the `forge logs` output starts after the `Forge logs (development)` group header.
+
+**Next**
+- Owner: **T06b** — open `/wiki/wikiverify` on the dev site and add the dev space; until then every nightly logs `spaces: 0` and nothing else in the backlog can move (T07 and everything behind it).
+- Agent: **T06c** after T06b (REST drift from the `scan-batch` log; tick T06). Nothing else is unblocked: T12a / T20 are owner decisions, T24–T26 are "not before week 5".
+
+**Hours:** ~0.75
+
+---
+
 ## 2026-12-01 (Tue, night) — T06 (part): dev-site logs from Actions; the nightly has been crashing in `migrate()` since 11-15
 
 **Done**

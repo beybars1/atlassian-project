@@ -32,7 +32,10 @@ const related = (id: string | null, title: string | null): Finding["related"] =>
 export async function migrate(): Promise<void> {
   for (const [name, ddl] of MIGRATIONS) migrationRunner.enqueue(name, ddl);
   try {
-    await migrationRunner.run();
+    // Names applied by this invocation; empty on every routine call. One line per real schema change
+    // so the `forge-logs` run proves a migration landed instead of inferring it from silence (T06a).
+    const applied = await migrationRunner.run();
+    if (applied.length > 0) console.log("migrate applied", JSON.stringify(applied));
   } catch (err) {
     // The nested cause is what names the failing statement's real error; `console.error(err)` hides it.
     console.error(describeMigrationError(err));
