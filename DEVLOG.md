@@ -4,6 +4,15 @@ Newest first. One entry per working session. Format: what was done · what was l
 
 ---
 
+## 2026-12-03 (Thu, night) — no unblocked task
+
+- **BLOCKED** on **T06b** [owner] (add the dev space on `/wiki/wikiverify`): T06c, T07 and everything behind them (T09 / T10a / T13 / T15a / T16b / T17a / T17b / T19c / T19e) need it; T12a / T20 / T23 are owner decisions; T24–T26 are "not before week 5". Main is green (typecheck, 197 tests, `validate:manifest`); no open PR.
+- Observation, no code change: the `forge-logs` schedule (03:17 UTC) did **not** fire on 12-02 — the only scheduled run is still `46747494512` (12-01 21:19 UTC), so the 12-02 nightlies (first one on the new bundle for the 00:15 installation) are unread. If the next session finds no 12-03 run either, a PR touching `.github/workflows/forge-logs.yml` (e.g. a second cron slot) is how to get a read; noted on T06c.
+
+**Hours:** ~0.25
+
+---
+
 ## 2026-12-02 (Wed, night) — T06a: the migrations landed; the nightly now reaches the config and finds no space
 
 **Done**
