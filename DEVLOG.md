@@ -4,6 +4,15 @@ Newest first. One entry per working session. Format: what was done · what was l
 
 ---
 
+## 2026-12-04 (Fri, night) — no unblocked task; both installations confirmed clean
+
+- **BLOCKED** on **T06b** [owner] (add the dev space on `/wiki/wikiverify`): T06c, T07 and everything behind them (T09 / T10a / T13 / T15a / T16b / T17a / T17b / T19c / T19e) need it; T12a / T20 / T23 are owner decisions; T24–T26 are "not before week 5". Main is green (typecheck, 197 tests, `validate:manifest`); no open PR.
+- Read, no code change: the `forge-logs` schedule did fire again — run `47020206750` (12-03 02:30 UTC, `--since 25h`, so the gap was one skipped day, not a dead schedule; GitHub lands it ~45 min before the 03:17 cron). Two invocations, both `nightly {"spaces":0,"batches":0,"pages":0,"rescans":0}`, no `migrate failed`: **12-02 00:15 UTC** is the first run of the split migrations on the second installation (PR #20 deployed at 00:25, so this was still the T06 bundle without the `migrate applied` log line — the clean `nightly` line is the proof); **12-02 18:15 UTC** ran on the T06a bundle and had nothing to apply. That closes the "confirm the second installation" half of T06c; what remains there is the REST drift, which needs `spaces: 1`. Still `spaces: 0` on both — T06b is not done.
+
+**Hours:** ~0.25
+
+---
+
 ## 2026-12-03 (Thu, night) — no unblocked task
 
 - **BLOCKED** on **T06b** [owner] (add the dev space on `/wiki/wikiverify`): T06c, T07 and everything behind them (T09 / T10a / T13 / T15a / T16b / T17a / T17b / T19c / T19e) need it; T12a / T20 / T23 are owner decisions; T24–T26 are "not before week 5". Main is green (typecheck, 197 tests, `validate:manifest`); no open PR.
