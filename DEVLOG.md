@@ -4,6 +4,15 @@ Newest first. One entry per working session. Format: what was done · what was l
 
 ---
 
+## 2026-12-05 (Sat, night) — no unblocked task
+
+- **BLOCKED** on **T06b** [owner] (add the dev space on `/wiki/wikiverify`): T06c, T07 and everything behind them (T09 / T10a / T13 / T15a / T16b / T17a / T17b / T19c / T19e) need it; T12a / T20 / T23 are owner decisions; T24–T26 are "not before week 5" (from 12-08). Main is green (typecheck, 197 tests, `validate:manifest`); no open PR.
+- Read, no code change: `forge-logs` run `47266602122` (12-04 04:26 UTC, schedule now settling ~1 h after the 03:17 cron) — two invocations, 12-03 00:15 and 18:15 UTC, both `nightly {"spaces":0,"batches":0,"pages":0,"rescans":0}`, no `migrate failed`, no resolver / byline invocation (dashboard not opened). The 12-04 nightlies land in the 12-05 run, after this session.
+
+**Hours:** ~0.25
+
+---
+
 ## 2026-12-04 (Fri, night) — no unblocked task; both installations confirmed clean
 
 - **BLOCKED** on **T06b** [owner] (add the dev space on `/wiki/wikiverify`): T06c, T07 and everything behind them (T09 / T10a / T13 / T15a / T16b / T17a / T17b / T19c / T19e) need it; T12a / T20 / T23 are owner decisions; T24–T26 are "not before week 5". Main is green (typecheck, 197 tests, `validate:manifest`); no open PR.
