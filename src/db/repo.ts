@@ -62,6 +62,12 @@ export type FindingStatus = "open" | "dismissed";
 export interface StoredFinding extends Finding {
   id: string;
   status: FindingStatus;
+  /**
+   * When the scan first reported this finding (T24). A rescan that reproduces an identical finding
+   * keeps the row, so this is "first seen", not "last confirmed" — the digest's notion of new.
+   * ISO from the memory repo; a bare UTC datetime from Forge SQL (see `storedDateMs`).
+   */
+  createdAt: string;
 }
 
 export interface FindingsRow {
@@ -80,14 +86,20 @@ export interface Repo {
    * Replace everything the scan of `pageId` produced. Findings may target other pages (check 6
    * puts a contradiction on the page judged outdated); they are attributed to `pageId` as their
    * source and replaced with it. A finding identical to one already stored on its page — open or
-   * dismissed — is stored once, so a dismissal holds as long as the scan keeps reporting the same
-   * finding; a dismissed finding the scan no longer reports is dropped (T18).
+   * dismissed — keeps its row (id, status, `createdAt`), so a dismissal holds as long as the scan
+   * keeps reporting the same finding and `createdAt` stays the night it was first seen (T18, T24);
+   * a stored finding the scan no longer reports is dropped.
    */
   replaceFindings(pageId: string, findings: Finding[]): Promise<void>;
   /** Dismiss or reopen one finding by id; false when there is no such finding. */
   setFindingStatus(id: string, status: FindingStatus): Promise<boolean>;
   /** Pages of a space with their findings of one status, worst pages first. */
   findingsByStatus(spaceId: string, status: FindingStatus, limit: number): Promise<FindingsRow[]>;
+  /**
+   * Open findings of a space first seen at or after `since` (an ISO instant or a bare UTC datetime),
+   * grouped by page, worst pages first; a page's older findings are left out (T24 digest).
+   */
+  newFindings(spaceId: string, since: string, limit: number): Promise<FindingsRow[]>;
   /** Findings of one status on one page, in storage order (byline chip, T19). */
   findingsOfPage(pageId: string, status: FindingStatus): Promise<StoredFinding[]>;
   /** Replace the stored facts of a page (check 6). */
@@ -122,8 +134,11 @@ export class MemoryRepo implements Repo {
   runs = new Map<string, ScanRun>();
   jiraNameRows: JiraNameRow[] = [];
   /** Stored findings (open and dismissed) with the page whose scan produced them. */
-  private rows: Array<{ id: string; source: string; status: FindingStatus; finding: Finding }> = [];
+  private rows: Array<{ id: string; source: string; status: FindingStatus; createdAt: string; finding: Finding }> = [];
   private nextId = 1;
+
+  /** `clock` stamps `createdAt` on new findings; tests move it to simulate nights. */
+  constructor(private readonly clock: () => Date = () => new Date()) {}
 
   /** Open findings per page (view over `rows`). */
   get findings(): Map<string, Finding[]> {
@@ -154,11 +169,13 @@ export class MemoryRepo implements Repo {
   }
   async replaceFindings(pageId: string, findings: Finding[]) {
     const mine = (r: { source: string; finding: Finding }) => r.source === pageId || r.finding.pageId === pageId;
-    // Open findings of this scan are recomputed; dismissed ones stay only while the scan still reports them.
-    this.rows = this.rows.filter((r) => !mine(r) || (r.status === "dismissed" && findings.some((f) => sameFinding(r.finding, f))));
+    // Rows of this scan stay only while the scan still reports them (open or dismissed), so a
+    // reproduced finding keeps its id, status and first-seen date; the rest are recomputed.
+    this.rows = this.rows.filter((r) => !mine(r) || findings.some((f) => sameFinding(r.finding, f)));
+    const createdAt = this.clock().toISOString();
     for (const finding of findings) {
       const dup = this.rows.some((r) => sameFinding(r.finding, finding));
-      if (!dup) this.rows.push({ id: String(this.nextId++), source: pageId, status: "open", finding });
+      if (!dup) this.rows.push({ id: String(this.nextId++), source: pageId, status: "open", createdAt, finding });
     }
   }
   async setFindingStatus(id: string, status: FindingStatus) {
@@ -168,9 +185,17 @@ export class MemoryRepo implements Repo {
     return true;
   }
   async findingsByStatus(spaceId: string, status: FindingStatus, limit: number) {
+    return this.groupByPage(spaceId, (r) => r.status === status, limit);
+  }
+  async newFindings(spaceId: string, since: string, limit: number) {
+    const sinceMs = storedDateMs(since);
+    return this.groupByPage(spaceId, (r) => r.status === "open" && storedDateMs(r.createdAt) >= sinceMs, limit);
+  }
+  /** Pages of a space with their stored findings that pass `keep`, worst pages first. */
+  private groupByPage(spaceId: string, keep: (r: { status: FindingStatus; createdAt: string }) => boolean, limit: number): FindingsRow[] {
     const stored = new Map<string, StoredFinding[]>();
     for (const r of this.rows) {
-      if (r.status === status) stored.set(r.finding.pageId, [...(stored.get(r.finding.pageId) ?? []), { ...r.finding, id: r.id, status: r.status }]);
+      if (keep(r)) stored.set(r.finding.pageId, [...(stored.get(r.finding.pageId) ?? []), { ...r.finding, id: r.id, status: r.status, createdAt: r.createdAt }]);
     }
     const rows: Array<FindingsRow & { score: number }> = [];
     for (const p of this.pages.values()) {
@@ -182,7 +207,9 @@ export class MemoryRepo implements Repo {
     return rows.sort((a, b) => b.score - a.score).slice(0, limit).map(({ page, findings }) => ({ page, findings }));
   }
   async findingsOfPage(pageId: string, status: FindingStatus) {
-    return this.rows.filter((r) => r.status === status && r.finding.pageId === pageId).map((r) => ({ ...r.finding, id: r.id, status: r.status }));
+    return this.rows
+      .filter((r) => r.status === status && r.finding.pageId === pageId)
+      .map((r) => ({ ...r.finding, id: r.id, status: r.status, createdAt: r.createdAt }));
   }
   async replaceFacts(pageId: string, facts: Fact[]) {
     this.facts.set(pageId, facts);

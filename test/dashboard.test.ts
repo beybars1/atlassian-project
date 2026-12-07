@@ -114,7 +114,7 @@ describe("dismissed findings (T18)", () => {
 describe("dashboard rows (T18)", () => {
   const row = (pageId: string, findings: Array<[Finding["severity"], string]>): DashboardRow => ({
     page: { pageId, title: pageId, lastModified: "2026-01-01" },
-    findings: findings.map(([severity, evidence], i) => ({ id: `${pageId}-${i}`, status: "open", pageId, check: "DEAD_LINK", severity, evidence, suggestion: "" })),
+    findings: findings.map(([severity, evidence], i) => ({ id: `${pageId}-${i}`, status: "open", createdAt: "2026-01-02", pageId, check: "DEAD_LINK", severity, evidence, suggestion: "" })),
   });
 
   it("severity filter keeps only findings of that severity and drops pages left empty", () => {
