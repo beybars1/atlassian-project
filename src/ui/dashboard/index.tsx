@@ -31,20 +31,30 @@ const STALE_TYPES: Array<[key: string, label: string]> = [
 
 const SEVERITY_APPEARANCE = { high: "removed", medium: "moved", low: "default" } as const;
 
-/** One space: its findings (open or dismissed), the severity filter and its cost table. */
+/** One space: its findings (open, dismissed, or new since the last scan), the severity filter and its cost table. */
 const SpacePanel = ({ space }: { space: SpaceConfig }) => {
   const [rows, setRows] = useState<DashboardRow[]>([]);
   const [runs, setRuns] = useState<CostRow[]>([]);
   const [severity, setSeverity] = useState<SeverityFilter>("all");
   const [showDismissed, setShowDismissed] = useState(false);
+  const [onlyNew, setOnlyNew] = useState(false);
+  /** Start of the last run, when "New since last scan" is on; undefined = no run yet. */
+  const [since, setSince] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
 
   const status = showDismissed ? "dismissed" : "open";
   const load = useCallback(async () => {
     setLoading(true);
-    setRows(await invoke<DashboardRow[]>("topFindings", { spaceId: space.spaceId, status }));
+    if (onlyNew) {
+      // The digest's view (T24): open findings first seen by the newest run, nothing older.
+      const r = await invoke<{ since?: string; rows: DashboardRow[] }>("newFindings", { spaceId: space.spaceId });
+      setSince(r.since);
+      setRows(r.rows);
+    } else {
+      setRows(await invoke<DashboardRow[]>("topFindings", { spaceId: space.spaceId, status }));
+    }
     setLoading(false);
-  }, [space.spaceId, status]);
+  }, [space.spaceId, status, onlyNew]);
 
   useEffect(() => {
     load();
@@ -69,7 +79,9 @@ const SpacePanel = ({ space }: { space: SpaceConfig }) => {
           onChange={(o: any) => setSeverity((o?.value as SeverityFilter) ?? "all")}
           spacing="compact"
         />
-        <Toggle id={`dismissed-${space.spaceId}`} label="Show dismissed" isChecked={showDismissed} onChange={() => setShowDismissed(!showDismissed)} />
+        <Toggle id={`dismissed-${space.spaceId}`} label="Show dismissed" isChecked={showDismissed} isDisabled={onlyNew} onChange={() => setShowDismissed(!showDismissed)} />
+        <Toggle id={`new-${space.spaceId}`} label="New since last scan" isChecked={onlyNew} onChange={() => setOnlyNew(!onlyNew)} />
+        {onlyNew && since ? <Text>Findings first seen by the run started {since.slice(0, 16).replace("T", " ")} UTC.</Text> : null}
       </Inline>
       <DynamicTable
         isLoading={loading}
@@ -116,7 +128,17 @@ const SpacePanel = ({ space }: { space: SpaceConfig }) => {
             },
           ],
         }))}
-        emptyView={<Text>{showDismissed ? "No dismissed findings." : "No open findings. Run a scan, or widen the severity filter."}</Text>}
+        emptyView={
+          <Text>
+            {onlyNew
+              ? since
+                ? "Nothing new since the last scan."
+                : "No scan has run yet."
+              : showDismissed
+                ? "No dismissed findings."
+                : "No open findings. Run a scan, or widen the severity filter."}
+          </Text>
+        }
       />
       <Heading as="h3">Scan cost</Heading>
       <Text>LLM tokens per nightly run and their estimated price at list rates. "Per 2,000 pages" projects this run's rate onto a full scan of a large space.</Text>

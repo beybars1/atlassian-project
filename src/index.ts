@@ -10,6 +10,7 @@ import type { FindingStatus } from "./db/repo";
 import { forgeLlmClient } from "./llm/client";
 import { parseStaleThresholds } from "./checks/staleByType";
 import { costRows } from "./ui/costReport";
+import { latestRunStart } from "./digest/digest";
 import { bylinePageIdFromContext, bylineStatus, contentIdFromPayload } from "./ui/bylineSummary";
 import { runNightly, type SpaceConfig } from "./triggers/nightly";
 import { scanBatch as scanBatchImpl } from "./workers/scanBatch";
@@ -57,6 +58,15 @@ ui.define("topFindings", async ({ payload }) => {
   const { spaceId, limit = 20, status = "open" } = payload as { spaceId: string; limit?: number; status?: FindingStatus };
   if (status !== "open" && status !== "dismissed") throw new Error(`unknown status: ${String(status)}`);
   return repo.findingsByStatus(spaceId, status, Math.min(limit, 100));
+});
+// New since the last scan (T24): the dashboard's view of the digest. `since` is the start of the
+// newest run of the space; without a run there is nothing new.
+ui.define("newFindings", async ({ payload }) => {
+  await migrate();
+  const { spaceId, limit = 20 } = payload as { spaceId: string; limit?: number };
+  const since = latestRunStart(await repo.recentRuns(spaceId, 5));
+  if (!since) return { since: undefined, rows: [] };
+  return { since, rows: await repo.newFindings(spaceId, since, Math.min(limit, 100)) };
 });
 ui.define("setFindingStatus", async ({ payload }) => {
   await migrate();

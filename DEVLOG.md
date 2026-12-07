@@ -4,6 +4,28 @@ Newest first. One entry per working session. Format: what was done · what was l
 
 ---
 
+## 2026-12-08 (Mon, night) — T24 (part): the digest of new findings, minus the channel the owner has to pick
+
+**Done**
+- Week 5 opened the "Later" section; T06b is still open (12-07 `forge-logs` run `47832954769`: both nightlies `spaces:0`, no `migrate failed`, dashboard still never opened), so T24 is the first unblocked task. Its delivery — Jira issue, Confluence page / comment — needs a write scope, which the agent may not add; this session ships everything up to that line and leaves the scope question in the PR.
+- `findings.created_at` now means **first seen**: `replaceFindings` keeps every stored row of the page's scan that the scan still reports (open or dismissed — before, open rows were deleted and re-inserted every rescan, so a finding reproduced for the tenth night looked brand new) and drops the rest. Same rule in both repos; ids are stable across rescans as a side effect, which also makes a "Dismiss" click race-free against a scan. `StoredFinding.createdAt` exposed; `MemoryRepo` takes a clock for tests.
+- `Repo.newFindings(spaceId, since, limit)`: open findings first seen at or after `since`, grouped per page, worst first — a page's older findings stay out. `since` accepts an ISO instant or Forge SQL's bare datetime (the SQL repo normalises through `storedDateMs`; an unparsable cutoff yields nothing, never everything). `findingsByStatus` and `newFindings` share one query builder.
+- `src/digest/digest.ts` (pure): `latestRunStart(runs)`, `buildDigest(rows, window)` → `undefined` when there is nothing new (so nothing is ever sent for "all clear"), else counts per severity, worst pages first, findings high → low, capped at `DIGEST_MAX_PAGES` = 20 with a "… and N more pages" tail; `renderDigestText` (a Jira description / email body) and `renderDigestStorage` (a Confluence page or comment, escaped). Relative links only; the app still never knows the site URL.
+- Dashboard: toggle **"New since last scan"** — resolver `newFindings` takes the start of the newest `scan_runs` row of the space as the cutoff and returns that date with the rows, so an admin sees tonight's digest today without any channel.
+- `TASKS.md`: T24 partial; **T24a** [owner] picks the channel + scope (and whether a second `scheduledTrigger` slot is acceptable); **T24b** wires it (digest of run N at the start of nightly N+1, once per run via a KVS marker). Gate green: typecheck, 208 tests (11 new in `test/digest.test.ts`, also under `TZ=Asia/Almaty`), `validate:manifest`.
+
+**Learned**
+- "New" needs a stable identity across rescans; the T18 dedupe already had it for dismissed rows, open rows just never used it. No schema change was needed — `created_at` was always there, it just kept being overwritten.
+- There is no Forge-native push without a write scope: Confluence has no "send a notification" REST endpoint for apps, Forge has no mail API, and both Jira issues and Confluence pages / comments are writes. Per CLAUDE.md that is the owner's call, so the agent stops at the rendered digest.
+
+**Next**
+- Owner: **T06b** (still the gate for everything in weeks 2–4) and **T24a** (channel + scope).
+- Agent: T24b once T24a is answered; nothing else is unblocked.
+
+**Hours:** ~1.25
+
+---
+
 ## 2026-12-07 (Sun, night) — no unblocked task
 
 - **BLOCKED** on **T06b** [owner] (add the dev space on `/wiki/wikiverify`): T06c, T07 and everything behind them (T09 / T10a / T13 / T15a / T16b / T17a / T17b / T19c / T19e) need it; T12a / T20 / T23 are owner decisions; T24–T26 are "not before week 5" (from 12-08 — tomorrow's session may take T24 if T06b is still open). Main is green (typecheck, 197 tests, `validate:manifest`); no open PR.
