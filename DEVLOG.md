@@ -4,6 +4,27 @@ Newest first. One entry per working session. Format: what was done · what was l
 
 ---
 
+## 2026-12-09 (Tue, night) — T26: a night budget shared across spaces
+
+**Done**
+- Backlog walk: T24 waits on T24a [owner]; **T25** needs a scope (`write:page:confluence`), a price and a gating decision — all the owner's (PLAN §7 schedules the paid-tier build for week 7, after the interviews), so it got a `needs: T25a` line and a **T25a [owner]** task instead of code. **T26** was the first unblocked task; T06b is still open (no dashboard invocation in the logs yet — not re-read this session, the 12-08 entry has the last read).
+- `src/scan/orchestrate.ts` (pure): `SpaceConfig` moved here (the trigger re-exports it; the dashboard imports the same type instead of its own copy) with an optional `maxPagesPerNight`; `parseNightBudget` (`config.pageBudget` in KVS, 1…5,000, default **500** pages a night — ≈ $1 of Haiku at PLAN §5's 1,500 tokens a page — anything else → default); `planNight(demands, budget)` shares the budget one page at a time in configuration order, so a 1,000-page space and a 5-page space on a 100-page budget get 95 and 5, never 100 and 0; a space's own cap bounds its share; order inside a space is kept, so the deferred tail is the head of tomorrow's list once tonight's pages leave the version diff (rename rescans defer the same way: `renameRescanPageIds` keeps listing a page until its `scanned_at` passes the rename).
+- `src/triggers/nightly.ts`: two passes — list + diff every space first, then plan, `startRun` and enqueue each space's share; logs `space X: N of M due page(s) deferred to a later night (budget B)` and the `nightly` line gains `deferred` and `budget`. "Scan now" goes through the same path.
+- Dashboard: "Pages per night" field (`getPageBudget` / `setPageBudget`, validated server-side like the stale thresholds); the Space IDs field accepts `id:N` for a per-space cap — `parseSpacesDraft` / `spacesDraft` in `src/ui/dashboardRows.ts` replace the inline split, keep a saved space key, drop duplicates, and round-trip.
+- `TASKS.md`: T26 ticked; **T26a** (deferred count on the cost table, needs a column) below it; T25 → T25a. Gate green: typecheck, **223 tests** (15 new in `test/budget.test.ts`, also under `TZ=Asia/Almaty`), `validate:manifest`.
+
+**Learned**
+- The budget needs no new state: a page the nightly did not enqueue is still "changed" tomorrow, because only the worker writes `scanned_at`. The whole feature is "enqueue fewer pages", which is why it fits in the pure orchestration file.
+- The per-space cap and the fair share answer different worries: the share stops one huge space from starving the others on a first scan; the cap lets an admin throttle a space they care less about. Both are only page counts — the $ figure per page is still unmeasured (T17a), so the default is the PLAN's estimate, not a reading.
+
+**Next**
+- Owner: **T06b** (the gate for weeks 2–4), **T24a** (digest channel), **T25a** (paid tier decisions).
+- Agent: nothing unblocked after this — T26a needs a real run (T06c), everything else needs T06b or an owner answer.
+
+**Hours:** ~1
+
+---
+
 ## 2026-12-08 (Mon, night) — T24 (part): the digest of new findings, minus the channel the owner has to pick
 
 **Done**

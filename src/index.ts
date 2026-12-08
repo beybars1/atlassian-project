@@ -14,7 +14,7 @@ import { latestRunStart } from "./digest/digest";
 import { bylinePageIdFromContext, bylineStatus, contentIdFromPayload } from "./ui/bylineSummary";
 import { runNightly, type SpaceConfig } from "./triggers/nightly";
 import { scanBatch as scanBatchImpl } from "./workers/scanBatch";
-import type { ScanBatchEvent } from "./scan/orchestrate";
+import { parseNightBudget, type ScanBatchEvent } from "./scan/orchestrate";
 
 const repo = new ForgeSqlRepo();
 const llm = forgeLlmClient({ chat, list, log: (line) => console.log(line) });
@@ -46,6 +46,13 @@ ui.define("getSpaces", async () => ((await kvs.get("config.spaces")) as SpaceCon
 ui.define("setSpaces", async ({ payload }) => {
   await kvs.set("config.spaces", (payload as { spaces: SpaceConfig[] }).spaces);
   return { ok: true };
+});
+// T26: pages scanned per night across all spaces; the resolver validates and returns what it stored.
+ui.define("getPageBudget", async () => parseNightBudget(await kvs.get("config.pageBudget")));
+ui.define("setPageBudget", async ({ payload }) => {
+  const budget = parseNightBudget((payload as { budget: unknown }).budget);
+  await kvs.set("config.pageBudget", budget);
+  return budget;
 });
 ui.define("getStaleDays", async () => staleThresholds());
 ui.define("setStaleDays", async ({ payload }) => {
