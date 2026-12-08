@@ -9,7 +9,7 @@ import type { Finding, PageType } from "../checks/types";
 import type { StoredFact } from "../checks/contradiction";
 import type { JiraNameKind, JiraNameRow } from "../checks/jiraRenamed";
 import type { Fact } from "../llm/extractFacts";
-import { sameFinding, severityScore, type BatchResult, type CitedProjects, type FindingStatus, type JiraNameInput, type Repo, type ScannedPage, type ScanRun, type StoredFinding } from "./repo";
+import { sameFinding, severityScore, storedDateMs, type BatchResult, type CitedProjects, type FindingStatus, type JiraNameInput, type Repo, type ScannedPage, type ScanRun, type StoredFinding } from "./repo";
 
 // Migrations live in ./migrations.ts (Forge-free, so their rules are unit-tested).
 
@@ -102,29 +102,26 @@ export class ForgeSqlRepo implements Repo {
   }
 
   async replaceFindings(pageId: string, findings: Finding[]) {
-    await sql
-      .prepare("DELETE FROM findings WHERE status = 'open' AND (page_id = ? OR source_page_id = ?)")
-      .bindParams(pageId, pageId)
-      .execute();
-    // Dismissed findings of this scan stay only while the scan still reports them (T18): the
-    // dismissal was about one specific finding, and a page that was fixed must not keep a ghost row.
-    const dismissed = await sql
+    // Rows of this scan — open or dismissed — stay only while the scan still reports them (T18, T24):
+    // a reproduced finding keeps its id, status and `created_at` (first seen); a dismissal was about
+    // one specific finding, and a page that was fixed must not keep a ghost row.
+    const stored = await sql
       .prepare<{ id: number; page_id: string; check_code: string; severity: string; evidence: string; suggestion: string; related_page_id: string | null }>(
-        "SELECT id, page_id, check_code, severity, evidence, suggestion, related_page_id FROM findings WHERE status = 'dismissed' AND (page_id = ? OR source_page_id = ?)",
+        "SELECT id, page_id, check_code, severity, evidence, suggestion, related_page_id FROM findings WHERE page_id = ? OR source_page_id = ?",
       )
       .bindParams(pageId, pageId)
       .execute();
-    for (const d of dismissed.rows) {
-      const stored: Finding = {
+    for (const d of stored.rows) {
+      const row: Finding = {
         pageId: d.page_id, check: d.check_code as Finding["check"], severity: d.severity as Finding["severity"],
         evidence: d.evidence, suggestion: d.suggestion, ...(d.related_page_id ? { related: { pageId: d.related_page_id, pageTitle: "" } } : {}),
       };
-      if (!findings.some((f) => sameFinding(stored, f))) await sql.prepare("DELETE FROM findings WHERE id = ?").bindParams(d.id).execute();
+      if (!findings.some((f) => sameFinding(row, f))) await sql.prepare("DELETE FROM findings WHERE id = ?").bindParams(d.id).execute();
     }
     const now = dt(new Date().toISOString());
     for (const f of findings) {
-      // Same finding already stored on its page — open (both sides of a contradiction scanned
-      // tonight) or dismissed (a human said so) → keep the one row.
+      // Same finding already stored on its page — kept above, or stored by the other side of a
+      // contradiction scanned tonight, or dismissed by a human → keep the one row.
       const dup = await sql
         .prepare<{ id: number }>(
           "SELECT id FROM findings WHERE page_id = ? AND check_code = ? AND severity = ? AND evidence = ? AND suggestion = ? AND (related_page_id <=> ?) AND status IN ('open', 'dismissed') LIMIT 1",
@@ -194,19 +191,30 @@ export class ForgeSqlRepo implements Repo {
   }
 
   async findingsByStatus(spaceId: string, status: FindingStatus, limit: number) {
+    return this.pagesWithFindings(spaceId, "f.status = ?", [status], limit);
+  }
+
+  async newFindings(spaceId: string, since: string, limit: number) {
+    const ms = storedDateMs(since);
+    if (Number.isNaN(ms)) return []; // an unreadable cutoff is "nothing new", never "everything"
+    return this.pagesWithFindings(spaceId, "f.status = 'open' AND f.created_at >= ?", [dt(new Date(ms).toISOString())], limit);
+  }
+
+  /** Pages of a space with their findings matching `where` (bound to `params`), worst pages first. */
+  private async pagesWithFindings(spaceId: string, where: string, params: string[], limit: number) {
     const rows = await sql
       .prepare<{
         id: number; page_id: string; space_id: string; title: string; version: number; owner_id: string | null;
         last_modified: string; scanned_at: string; check_code: string; severity: string; evidence: string; suggestion: string;
-        related_page_id: string | null; related_page_title: string | null;
+        related_page_id: string | null; related_page_title: string | null; status: FindingStatus; created_at: string;
       }>(
         `SELECT f.id, p.page_id, p.space_id, p.title, p.version, p.owner_id, p.last_modified, p.scanned_at,
-                f.check_code, f.severity, f.evidence, f.suggestion, f.related_page_id, f.related_page_title
+                f.check_code, f.severity, f.evidence, f.suggestion, f.related_page_id, f.related_page_title, f.status, f.created_at
          FROM findings f JOIN pages p ON p.page_id = f.page_id
-         WHERE p.space_id = ? AND f.status = ?
+         WHERE p.space_id = ? AND ${where}
          ORDER BY f.id`,
       )
-      .bindParams(spaceId, status)
+      .bindParams(spaceId, ...params)
       .execute();
     const byPage = new Map<string, { page: ScannedPage; findings: StoredFinding[] }>();
     for (const r of rows.rows) {
@@ -219,8 +227,8 @@ export class ForgeSqlRepo implements Repo {
       };
       const rel = related(r.related_page_id, r.related_page_title);
       e.findings.push({
-        id: String(r.id), status, pageId: r.page_id, check: r.check_code as Finding["check"], severity: r.severity as Finding["severity"],
-        evidence: r.evidence, suggestion: r.suggestion, ...(rel ? { related: rel } : {}),
+        id: String(r.id), status: r.status, createdAt: r.created_at, pageId: r.page_id, check: r.check_code as Finding["check"],
+        severity: r.severity as Finding["severity"], evidence: r.evidence, suggestion: r.suggestion, ...(rel ? { related: rel } : {}),
       });
       byPage.set(r.page_id, e);
     }
@@ -233,15 +241,15 @@ export class ForgeSqlRepo implements Repo {
 
   async findingsOfPage(pageId: string, status: FindingStatus) {
     const rows = await sql
-      .prepare<{ id: number; check_code: string; severity: string; evidence: string; suggestion: string; related_page_id: string | null; related_page_title: string | null }>(
-        "SELECT id, check_code, severity, evidence, suggestion, related_page_id, related_page_title FROM findings WHERE page_id = ? AND status = ? ORDER BY id",
+      .prepare<{ id: number; check_code: string; severity: string; evidence: string; suggestion: string; related_page_id: string | null; related_page_title: string | null; created_at: string }>(
+        "SELECT id, check_code, severity, evidence, suggestion, related_page_id, related_page_title, created_at FROM findings WHERE page_id = ? AND status = ? ORDER BY id",
       )
       .bindParams(pageId, status)
       .execute();
     return rows.rows.map((r): StoredFinding => {
       const rel = related(r.related_page_id, r.related_page_title);
       return {
-        id: String(r.id), status, pageId, check: r.check_code as Finding["check"], severity: r.severity as Finding["severity"],
+        id: String(r.id), status, createdAt: r.created_at, pageId, check: r.check_code as Finding["check"], severity: r.severity as Finding["severity"],
         evidence: r.evidence, suggestion: r.suggestion, ...(rel ? { related: rel } : {}),
       };
     });
