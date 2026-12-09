@@ -10,7 +10,10 @@ import ForgeReconciler, {
 import { invoke as forgeInvoke } from "@forge/bridge";
 import { findingLabel } from "../findingLabel";
 import type { CostRow } from "../costReport";
-import { SEVERITY_OPTIONS, filterBySeverity, pageUrl, sortFindings, spaceLabel, type DashboardRow, type SeverityFilter } from "../dashboardRows";
+import {
+  SEVERITY_OPTIONS, filterBySeverity, pageUrl, parseSpacesDraft, sortFindings, spaceLabel, spacesDraft, type DashboardRow, type SeverityFilter,
+} from "../dashboardRows";
+import { DEFAULT_NIGHT_BUDGET, type SpaceConfig } from "../../scan/orchestrate";
 
 /** invoke() may wrap the result in { body }; unwrap once here. */
 async function invoke<T>(fn: string, payload?: Record<string, unknown>): Promise<T> {
@@ -18,7 +21,6 @@ async function invoke<T>(fn: string, payload?: Record<string, unknown>): Promise
   return r && typeof r === "object" && "body" in (r as object) ? (r as { body: T }).body : (r as T);
 }
 
-type SpaceConfig = { spaceId: string; spaceKey?: string };
 /** Check 5 thresholds (days); null = that type is never flagged. Mirrors `StaleThresholds` in src/checks. */
 type StaleDays = Record<string, number | null>;
 const STALE_TYPES: Array<[key: string, label: string]> = [
@@ -168,12 +170,14 @@ const App = () => {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [staleDraft, setStaleDraft] = useState<Record<string, string>>({});
+  const [budgetDraft, setBudgetDraft] = useState("");
 
   useEffect(() => {
     invoke<SpaceConfig[]>("getSpaces").then((s: SpaceConfig[]) => {
       setSpaces(s);
-      setDraft(s.map((x: SpaceConfig) => x.spaceId).join(","));
+      setDraft(spacesDraft(s));
     });
+    invoke<number>("getPageBudget").then((b: number) => setBudgetDraft(String(b)));
     invoke<StaleDays>("getStaleDays").then((d: StaleDays) =>
       setStaleDraft(Object.fromEntries(STALE_TYPES.map(([k]) => [k, d[k] == null ? "" : String(d[k])]))),
     );
@@ -187,15 +191,16 @@ const App = () => {
   };
 
   const save = async () => {
-    // Keep a space key the admin entered before (the id is what identifies the space).
-    const keys = new Map(spaces.map((s) => [s.spaceId, s.spaceKey]));
-    const next = draft
-      .split(",")
-      .map((x) => x.trim())
-      .filter(Boolean)
-      .map((spaceId) => (keys.get(spaceId) ? { spaceId, spaceKey: keys.get(spaceId) } : { spaceId }));
+    const next = parseSpacesDraft(draft, spaces);
     await invoke("setSpaces", { spaces: next });
     setSpaces(next);
+    setDraft(spacesDraft(next));
+  };
+
+  const saveBudget = async () => {
+    // The resolver validates (1…MAX, else the default) and returns what it stored.
+    const stored = await invoke<number>("setPageBudget", { budget: budgetDraft });
+    setBudgetDraft(String(stored));
   };
 
   const run = async () => {
@@ -207,13 +212,19 @@ const App = () => {
   return (
     <Stack space="space.200">
       <Heading as="h2">WikiVerify</Heading>
-      <Text>Space IDs to scan nightly (comma-separated):</Text>
+      <Text>Space IDs to scan nightly (comma-separated; `id:N` caps that space at N pages a night):</Text>
       <Textfield value={draft} onChange={(e: any) => setDraft(e.target.value)} />
       <Inline space="space.100">
         <Button onClick={save}>Save spaces</Button>
         <Button onClick={run} isDisabled={busy || spaces.length === 0}>
           {busy ? "Queued…" : "Scan now"}
         </Button>
+      </Inline>
+      <Label labelFor="page-budget">Pages per night, all spaces together (default {DEFAULT_NIGHT_BUDGET})</Label>
+      <Text>Pages due beyond the budget are scanned on later nights; a large first scan spreads over several nights.</Text>
+      <Inline space="space.100" alignBlock="end">
+        <Textfield id="page-budget" width="small" value={budgetDraft} onChange={(e: any) => setBudgetDraft(e.target.value)} />
+        <Button onClick={saveBudget}>Save budget</Button>
       </Inline>
       <Heading as="h3">Stale-page thresholds</Heading>
       <Text>Days since the last edit after which a page of each type is reported. Leave empty to never report that type.</Text>
