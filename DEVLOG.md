@@ -4,6 +4,15 @@ Newest first. One entry per working session. Format: what was done · what was l
 
 ---
 
+## 2026-12-11 (Thu, night) — no unblocked task
+
+- **BLOCKED** on **T06b** [owner] (add the dev space on `/wiki/wikiverify`): T06c → T06 → T07 and everything behind them (T09 / T10a / T13 / T15a / T16b / T17a / T17b / T19c / T19e / T26a) need it; **T24a** [owner] gates T24b; **T25a** [owner] gates T25; T12a / T20 / T23 are owner decisions. Main is green (typecheck, 223 tests, `validate:manifest`); no open PR.
+- Read, no code change: `forge-logs` run `48616003482` (12-10 18:25 UTC) — three invocations, 12-09 18:15, 12-10 00:15 and 12-10 18:15 UTC, all on the T26 build: `nightly {"spaces":0,"batches":0,"pages":0,"rescans":0,"deferred":0,"budget":500}`, no `migrate failed`, no dashboard invocation. The new `deferred` / `budget` fields are live on both installations; nothing else can be observed until a space is configured. (Noise only: `forge logs` nags that CLI 16.0.0 → 16.1.0 is available — the lockfile pins 16.0.0; not a task.)
+
+**Hours:** ~0.25
+
+---
+
 ## 2026-12-10 (Wed, night) — no unblocked task
 
 - **BLOCKED** on **T06b** [owner] (add the dev space on `/wiki/wikiverify`): T06c → T06 → T07 and everything behind them (T09 / T10a / T13 / T15a / T16b / T17a / T17b / T19c / T19e / T26a) need it; **T24a** [owner] gates T24b; **T25a** [owner] gates T25; T12a / T20 / T23 are owner decisions. Main is green (typecheck, 223 tests, `validate:manifest`); no open PR.
